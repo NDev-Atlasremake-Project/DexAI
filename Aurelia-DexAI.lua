@@ -16,7 +16,7 @@ local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.1.0"
+local SCRIPT_VERSION = "v1.2.0"
 local LOCAL_CFG_FILE = "aurelia-dexai-local.json"
 
 -- Clean up previous instance if re-executed
@@ -60,7 +60,7 @@ end
 -- Local-only API config (never uploaded anywhere)
 local apiCfg = {
 	apiKey = "",
-	model = "gemini-2.5-flash",
+	model = "gemini-3.5-flash-lite",
 	includeTree = true,
 }
 
@@ -73,7 +73,13 @@ local function loadLocalApiCfg()
 				local ok3, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
 				if ok3 and type(decoded) == "table" then
 					if type(decoded.apiKey) == "string" then apiCfg.apiKey = decoded.apiKey end
-					if type(decoded.model) == "string" and #decoded.model > 0 then apiCfg.model = decoded.model end
+					if type(decoded.model) == "string" and #decoded.model > 0 then
+						if decoded.model == "gemini-2.5-flash" or decoded.model == "gemini-2.0-flash" then
+							apiCfg.model = "gemini-3.5-flash-lite"
+						else
+							apiCfg.model = decoded.model
+						end
+					end
 					if type(decoded.includeTree) == "boolean" then apiCfg.includeTree = decoded.includeTree end
 				end
 			end
@@ -231,8 +237,8 @@ local function callGeminiAI(userPrompt, contextText)
 	if #key < 10 then
 		return false, "Chưa nhập Gemini API Key! Bấm nút 'API' ở góc trên để dán key (tạo miễn phí tại aistudio.google.com/apikey)."
 	end
-	local model = string.gsub(tostring(apiCfg.model or "gemini-2.5-flash"), "%s+", "")
-	if #model == 0 then model = "gemini-2.5-flash" end
+	local model = string.gsub(tostring(apiCfg.model or "gemini-3.5-flash-lite"), "%s+", "")
+	if #model == 0 then model = "gemini-3.5-flash-lite" end
 
 	local url = "https://generativelanguage.googleapis.com/v1beta/models/" .. model .. ":generateContent?key=" .. key
 	local systemText = "Bạn là trợ lý phân tích cấu trúc game Roblox (đặc biệt là Bee Swarm Simulator). Trả lời ngắn gọn, rõ ràng bằng tiếng Việt dựa trên cây đối tượng / thuộc tính được cung cấp. Tập trung giải thích chức năng, đường dẫn, thuộc tính và cách đọc/theo dõi an toàn."
@@ -885,7 +891,7 @@ local function populateModelList(list)
 	end
 end
 
-populateModelList({ "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite" })
+populateModelList({ "gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-pro", "gemini-2.5-pro" })
 
 local apiStatus = Instance.new("TextLabel", apiCard)
 apiStatus.BackgroundTransparency = 1
@@ -1090,6 +1096,77 @@ rebuildTree = function()
 	end
 end
 
+-- Smart game snapshot + keyword scan when no specific object is selected
+local function buildAutoScanContext(userPrompt)
+	local lines = {}
+	local kwList = {}
+	local stopWords = {
+		["tim"] = true, ["muc"] = true, ["cai"] = true, ["nay"] = true, ["nao"] = true,
+		["cho"] = true, ["toi"] = true, ["xem"] = true, ["dau"] = true, ["the"] = true,
+		["and"] = true, ["for"] = true, ["find"] = true, ["where"] = true, ["what"] = true,
+	}
+	for w in string.gmatch(string.lower(tostring(userPrompt or "")), "[%a%d_]+") do
+		if #w >= 3 and not stopWords[w] then
+			table.insert(kwList, w)
+		end
+	end
+
+	if #kwList > 0 then
+		table.insert(lines, "Auto-scan matches for keywords (" .. table.concat(kwList, ", ") .. "):")
+		local hits = 0
+		local roots = { workspace, game:GetService("ReplicatedStorage") }
+		for _, r in ipairs(roots) do
+			local okD, desc = pcall(function() return r:GetDescendants() end)
+			if okD and desc then
+				for i = 1, #desc do
+					local d = desc[i]
+					if d and d.Parent then
+						local lname = string.lower(d.Name)
+						local matched = false
+						for _, kw in ipairs(kwList) do
+							if string.find(lname, kw, 1, true) then
+								matched = true
+								break
+							end
+						end
+						if matched then
+							hits = hits + 1
+							table.insert(lines, string.format("  - %s [%s]", getLuaPath(d), d.ClassName))
+							if hits >= 45 then break end
+						end
+					end
+				end
+			end
+			if hits >= 45 then break end
+		end
+		if hits == 0 then
+			table.insert(lines, "  (No direct name matches in Workspace / ReplicatedStorage)")
+		end
+	end
+
+	table.insert(lines, "\nWorkspace top-level folders:")
+	local okW, wCh = pcall(function() return workspace:GetChildren() end)
+	if okW and wCh then
+		local names = {}
+		for i = 1, math.min(#wCh, 45) do
+			table.insert(names, wCh[i].Name .. "[" .. wCh[i].ClassName .. "]")
+		end
+		table.insert(lines, "  " .. table.concat(names, ", "))
+	end
+
+	table.insert(lines, "\nReplicatedStorage top-level items:")
+	local okR, rCh = pcall(function() return game:GetService("ReplicatedStorage"):GetChildren() end)
+	if okR and rCh then
+		local names = {}
+		for i = 1, math.min(#rCh, 45) do
+			table.insert(names, rCh[i].Name .. "[" .. rCh[i].ClassName .. "]")
+		end
+		table.insert(lines, "  " .. table.concat(names, ", "))
+	end
+
+	return table.concat(lines, "\n")
+end
+
 -- Button Actions
 local function askAiNow(promptStr)
 	if aiBusy then return end
@@ -1099,9 +1176,9 @@ local function askAiNow(promptStr)
 	end
 	aiBusy = true
 	btnSendAi.Text = "..."
-	aiRespText.Text = "Dang hoi Gemini (" .. tostring(apiCfg.model) .. ")..."
-	local ctx = serializeInstance(selectedInst, apiCfg.includeTree)
+	aiRespText.Text = "Dang quet & hoi Gemini (" .. tostring(apiCfg.model) .. ")..."
 	task.spawn(function()
+		local ctx = selectedInst and serializeInstance(selectedInst, apiCfg.includeTree) or buildAutoScanContext(q)
 		local ok, reply = callGeminiAI(q, ctx)
 		aiRespText.Text = ok and reply or ("[Loi] " .. tostring(reply))
 		btnSendAi.Text = "Send"
@@ -1164,8 +1241,8 @@ end)
 btnCloseApi.MouseButton1Click:Connect(function() apiModal.Visible = false end)
 btnSaveApi.MouseButton1Click:Connect(function()
 	apiCfg.apiKey = string.gsub(keyBox.Text or "", "%s+", "")
-	apiCfg.model = string.gsub(modelBox.Text or "gemini-2.5-flash", "%s+", "")
-	if #apiCfg.model == 0 then apiCfg.model = "gemini-2.5-flash" end
+	apiCfg.model = string.gsub(modelBox.Text or "gemini-3.5-flash-lite", "%s+", "")
+	if #apiCfg.model == 0 then apiCfg.model = "gemini-3.5-flash-lite" end
 	local saved = saveLocalApiCfg()
 	apiStatus.Text = saved and ("Da luu local (" .. apiCfg.model .. ")") or "Da ap dung (executor khong ho tro writefile)"
 end)
