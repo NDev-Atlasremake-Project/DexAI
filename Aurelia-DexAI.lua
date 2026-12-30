@@ -16,7 +16,7 @@ local UserInputService = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 
 local localPlayer = Players.LocalPlayer
-local SCRIPT_VERSION = "v1.0.0"
+local SCRIPT_VERSION = "v1.1.0"
 local LOCAL_CFG_FILE = "aurelia-dexai-local.json"
 
 -- Clean up previous instance if re-executed
@@ -738,7 +738,7 @@ apiModal.ZIndex = 40
 local apiCard = Instance.new("Frame", apiModal)
 apiCard.AnchorPoint = Vector2.new(0.5, 0.5)
 apiCard.Position = UDim2.fromScale(0.5, 0.5)
-apiCard.Size = UDim2.fromOffset(isDesktop and 400 or 360, 232)
+apiCard.Size = UDim2.fromOffset(isDesktop and 420 or 370, 266)
 apiCard.BackgroundColor3 = Color3.fromRGB(14, 14, 19)
 apiCard.BorderSizePixel = 0
 apiCard.ZIndex = 41
@@ -813,7 +813,7 @@ modelLbl.ZIndex = 42
 
 local modelBoxWrap = Instance.new("Frame", apiCard)
 modelBoxWrap.Position = UDim2.new(0, 14, 0, 110)
-modelBoxWrap.Size = UDim2.new(1, -28, 0, 26)
+modelBoxWrap.Size = UDim2.new(1, -118, 0, 26)
 modelBoxWrap.BackgroundColor3 = COL_BG
 modelBoxWrap.ZIndex = 42
 addCorner(modelBoxWrap, 7)
@@ -831,34 +831,65 @@ modelBox.TextXAlignment = Enum.TextXAlignment.Left
 modelBox.ClearTextOnFocus = false
 modelBox.ZIndex = 43
 
-local presetRow = Instance.new("Frame", apiCard)
-presetRow.BackgroundTransparency = 1
-presetRow.Position = UDim2.new(0, 14, 0, 142)
-presetRow.Size = UDim2.new(1, -28, 0, 24)
-presetRow.ZIndex = 42
+local btnFetchModels = Instance.new("TextButton", apiCard)
+btnFetchModels.Position = UDim2.new(1, -100, 0, 110)
+btnFetchModels.Size = UDim2.fromOffset(86, 26)
+btnFetchModels.BackgroundColor3 = Color3.fromRGB(48, 39, 25)
+btnFetchModels.TextColor3 = COL_GOLD_HI
+btnFetchModels.Font = Enum.Font.GothamSemibold
+btnFetchModels.TextSize = 10
+btnFetchModels.Text = "Fetch Models"
+btnFetchModels.AutoButtonColor = false
+btnFetchModels.ZIndex = 42
+addCorner(btnFetchModels, 7)
+addStroke(btnFetchModels, COL_GOLD, 1, 0.55)
 
-local presets = { "gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash" }
-for idx, mName in ipairs(presets) do
-	local pb = Instance.new("TextButton", presetRow)
-	pb.Position = UDim2.new((idx - 1) / 3, idx > 1 and 2 or 0, 0, 0)
-	pb.Size = UDim2.new(1 / 3, -3, 1, 0)
-	pb.BackgroundColor3 = COL_CARD
-	pb.TextColor3 = COL_TEXT
-	pb.Font = Enum.Font.Code
-	pb.TextSize = 9.5
-	pb.Text = mName
-	pb.AutoButtonColor = false
-	pb.ZIndex = 43
-	addCorner(pb, 6)
-	addStroke(pb, COL_GOLD, 1, 0.80)
-	pb.MouseButton1Click:Connect(function()
-		modelBox.Text = mName
-	end)
+local modelListScroll = Instance.new("ScrollingFrame", apiCard)
+modelListScroll.Position = UDim2.new(0, 14, 0, 142)
+modelListScroll.Size = UDim2.new(1, -28, 0, 54)
+modelListScroll.BackgroundColor3 = COL_BG
+modelListScroll.BorderSizePixel = 0
+modelListScroll.ScrollBarThickness = 3
+modelListScroll.ScrollBarImageColor3 = COL_GOLD
+modelListScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+modelListScroll.CanvasSize = UDim2.new()
+modelListScroll.ZIndex = 42
+addCorner(modelListScroll, 7)
+addStroke(modelListScroll, COL_GOLD, 1, 0.84)
+
+local modelListLayout = Instance.new("UIListLayout", modelListScroll)
+modelListLayout.SortOrder = Enum.SortOrder.LayoutOrder
+modelListLayout.Padding = UDim.new(0, 2)
+
+local function populateModelList(list)
+	for _, c in ipairs(modelListScroll:GetChildren()) do
+		if not c:IsA("UIListLayout") then c:Destroy() end
+	end
+	for idx, mName in ipairs(list) do
+		local pb = Instance.new("TextButton", modelListScroll)
+		pb.Size = UDim2.new(1, -4, 0, 20)
+		pb.BackgroundColor3 = (mName == modelBox.Text) and Color3.fromRGB(54, 43, 24) or COL_CARD
+		pb.TextColor3 = (mName == modelBox.Text) and COL_GOLD_HI or COL_TEXT
+		pb.Font = Enum.Font.Code
+		pb.TextSize = 10
+		pb.TextXAlignment = Enum.TextXAlignment.Left
+		pb.Text = "  " .. mName
+		pb.AutoButtonColor = false
+		pb.LayoutOrder = idx
+		pb.ZIndex = 43
+		addCorner(pb, 5)
+		pb.MouseButton1Click:Connect(function()
+			modelBox.Text = mName
+			populateModelList(list)
+		end)
+	end
 end
+
+populateModelList({ "gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.5-flash-lite" })
 
 local apiStatus = Instance.new("TextLabel", apiCard)
 apiStatus.BackgroundTransparency = 1
-apiStatus.Position = UDim2.new(0, 14, 0, 170)
+apiStatus.Position = UDim2.new(0, 14, 0, 202)
 apiStatus.Size = UDim2.new(1, -28, 0, 16)
 apiStatus.Font = Enum.Font.GothamMedium
 apiStatus.TextSize = 10
@@ -1142,6 +1173,59 @@ btnClearApi.MouseButton1Click:Connect(function()
 	clearLocalApiCfg()
 	keyBox.Text = ""
 	apiStatus.Text = "Da xoa API Key local."
+end)
+
+btnFetchModels.MouseButton1Click:Connect(function()
+	local req = getHttpRequest()
+	if not req then
+		apiStatus.Text = "Executor khong ho tro HTTP request."
+		return
+	end
+	local k = string.gsub(keyBox.Text or apiCfg.apiKey or "", "%s+", "")
+	if #k < 10 then
+		apiStatus.Text = "Hay dan Gemini API Key truoc khi Fetch."
+		return
+	end
+	btnFetchModels.Text = "..."
+	apiStatus.Text = "Dang tai danh sach model moi nhat tu Google..."
+	task.spawn(function()
+		local okReq, res = pcall(req, {
+			Url = "https://generativelanguage.googleapis.com/v1beta/models?key=" .. k,
+			Method = "GET",
+		})
+		btnFetchModels.Text = "Fetch Models"
+		if not okReq or type(res) ~= "table" or tonumber(res.StatusCode or res.Status) ~= 200 then
+			apiStatus.Text = "Fetch that bai (kiem tra lai API Key)."
+			return
+		end
+		local okDec, data = pcall(HttpService.JSONDecode, HttpService, tostring(res.Body or ""))
+		if not okDec or type(data) ~= "table" or type(data.models) ~= "table" then
+			apiStatus.Text = "Khong doc duoc danh sach model."
+			return
+		end
+		local found = {}
+		for _, m in ipairs(data.models) do
+			if type(m.name) == "string" and type(m.supportedGenerationMethods) == "table" then
+				local canGen = false
+				for _, meth in ipairs(m.supportedGenerationMethods) do
+					if meth == "generateContent" then canGen = true break end
+				end
+				if canGen then
+					local shortId = string.gsub(m.name, "^models/", "")
+					if string.find(shortId, "gemini", 1, true) then
+						table.insert(found, shortId)
+					end
+				end
+			end
+		end
+		table.sort(found, function(a, b) return a > b end)
+		if #found > 0 then
+			populateModelList(found)
+			apiStatus.Text = "Da tai " .. tostring(#found) .. " model (chon 1 dong roi Save)."
+		else
+			apiStatus.Text = "Khong tim thay model generateContent nao."
+		end
+	end)
 end)
 
 btnSearchClear.MouseButton1Click:Connect(function()
